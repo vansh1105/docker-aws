@@ -10,7 +10,7 @@ A professional, high-performance, real-time collaborative code editor built for 
 - **Monaco Editor Integration**: Offers a rich coding experience with syntax highlighting, autocomplete, and code folding (the same core engine that powers VS Code).
 - **Active Collaborator List**: A live sidebar showing active users currently collaborating in the session.
 - **Multi-Stage Dockerization**: Optimized Docker build structure that builds the frontend and bundles it directly with the Node.js backend into a single production-ready container.
-- **AWS Cloud Ready**: Designed to be easily deployed to AWS (EC2, ECS, or Elastic Beanstalk) using the Docker image.
+- **AWS Cloud Ready**: Designed to be easily deployed to AWS using Amazon ECR (Elastic Container Registry) and ECS (Elastic Container Service) with AWS Fargate.
 
 ---
 
@@ -30,7 +30,7 @@ A professional, high-performance, real-time collaborative code editor built for 
 
 ### DevOps & Cloud
 - **Containerization**: Docker (Multi-stage build)
-- **Deployment**: Configured for AWS (Elastic Beanstalk, EC2, ECS)
+- **Deployment**: Configured for AWS (Amazon ECR & Amazon ECS Fargate)
 
 ---
 
@@ -103,25 +103,90 @@ Open your browser and navigate to `http://localhost:3000` to access the applicat
 
 ---
 
-## ☁️ Deploying to AWS
+## ☁️ Deploying to AWS (ECR & ECS Fargate)
 
-This project is fully containerized, making it simple to deploy to AWS using several methods:
+This project is deployed to AWS using **Amazon ECR (Elastic Container Registry)** to store our Docker image and **Amazon ECS (Elastic Container Service)** with **AWS Fargate** (serverless container hosting) to run our application.
 
-### Option A: AWS Elastic Beanstalk (Recommended for Beginners)
-1. Initialize an Elastic Beanstalk application using the Web Console or CLI.
-2. Choose **Docker** as the platform.
-3. Upload the project zip (containing `dockerfile`, `Backend/`, `Frontend/`, and `.dockerignore`).
-4. AWS will automatically build the Docker image and deploy it on an EC2 instance.
+Here is the step-by-step guide to deploying this project:
 
-### Option B: AWS EC2 (Virtual Server)
-1. Launch an EC2 instance (Ubuntu/Amazon Linux) and install Docker.
-2. Clone your repository onto the instance.
-3. Build and run your Docker container:
-   ```bash
-   docker build -t collab-code-editor .
-   docker run -d -p 80:3000 collab-code-editor
-   ```
-4. Configure the EC2 Security Group to allow inbound traffic on Port 80 (HTTP).
+### 📦 Phase 1: Push the Docker Image to AWS ECR
+
+#### 1. Install AWS CLI & Configure
+Make sure you have the AWS CLI installed and configured with your credentials:
+```bash
+aws configure
+```
+
+#### 2. Create an AWS ECR Repository
+Create a private repository to host your Docker image. You can do this via the AWS Console or using the CLI:
+```bash
+aws ecr create-repository --repository-name collab-code-editor --region <your-region>
+```
+
+#### 3. Authenticate Docker with Amazon ECR
+Retrieve the login token and authenticate your local Docker client to your ECR registry:
+```bash
+aws ecr get-login-password --region <your-region> | docker login --username AWS --password-stdin <aws-account-id>.dkr.ecr.<your-region>.amazonaws.com
+```
+
+#### 4. Build, Tag, and Push the Image
+Build the production Docker image locally, tag it for your ECR repository, and push it to AWS:
+```bash
+# Build the image locally
+docker build -t collab-code-editor .
+
+# Tag the image for ECR
+docker tag collab-code-editor:latest <aws-account-id>.dkr.ecr.<your-region>.amazonaws.com/collab-code-editor:latest
+
+# Push the image to ECR
+docker push <aws-account-id>.dkr.ecr.<your-region>.amazonaws.com/collab-code-editor:latest
+```
+
+---
+
+### 🚀 Phase 2: Deploy to Amazon ECS using AWS Fargate
+
+#### 1. Create an ECS Cluster
+1. Navigate to the **Amazon ECS** console.
+2. Click **Create cluster**.
+3. Enter a cluster name (e.g., `CollabCode-Cluster`).
+4. Select **AWS Fargate (serverless)** as the infrastructure option and click **Create**.
+
+#### 2. Create a Task Definition
+1. In the ECS left sidebar, click **Task definitions** and select **Create new task definition** -> **Create new task definition**.
+2. **Task definition configuration**:
+   - **Task definition family**: `collab-code-task`
+   - **Infrastructure requirements**: Select **AWS Fargate**.
+   - **Operating system/Architecture**: `Linux/X86_64`
+   - **Task size**: Set CPU to `0.5 vCPU` and Memory to `1 GB` (or appropriate small sizes).
+3. **Container details**:
+   - **Name**: `collab-code-container`
+   - **Image URI**: Enter your ECR Image URI (e.g., `<aws-account-id>.dkr.ecr.<your-region>.amazonaws.com/collab-code-editor:latest`).
+   - **Port mappings**:
+     - **Container port**: `3000`
+     - **Protocol**: `TCP`
+     - **App protocol**: `HTTP`
+4. Click **Create** to register the Task Definition.
+
+#### 3. Run and Deploy the ECS Service
+1. Inside your created ECS cluster, go to the **Services** tab and click **Create**.
+2. **Deployment configuration**:
+   - **Application type**: Service
+   - **Task definition**: Select family `collab-code-task` and revision `latest`.
+   - **Service name**: `collab-code-service`
+   - **Desired tasks**: `1`
+3. **Networking**:
+   - **VPC**: Choose your default VPC.
+   - **Subnets**: Choose all available subnets.
+   - **Security group**: Create a new Security Group and **edit the Inbound Rules** to allow TCP traffic on **Port 3000** from **Anywhere (0.0.0.0/0)** so that users can connect to the editor and WebSocket server.
+   - **Public IP**: Ensure it is set to **Turned on** (so your tasks get public IPs to be reachable).
+4. Click **Create** to deploy the service.
+
+#### 4. Access your Application
+1. In the ECS cluster, open the **Tasks** tab.
+2. Click on the running task to open its details.
+3. Find the **Public IP** under the network configuration.
+4. Access the application in your browser at `http://<your-task-public-ip>:3000`.
 
 ---
 
